@@ -22,6 +22,16 @@ class MustardUI_ModelToolkit_ClothInteractive(bpy.types.Operator):
     bl_idname = "mustardui.model_toolkit_cloth_interactive"
     bl_label = "Interactive Mode"
 
+    paused: bpy.props.BoolProperty(
+        name="Paused",
+        description="Start paused with the Pin brush: pin the cloth before it moves, Space plays",
+        options={"SKIP_SAVE"},
+    )
+
+    @classmethod
+    def description(cls, context, props):
+        return cls.bl_rna.properties["paused"].description if props.paused else cls.__doc__
+
     @classmethod
     def poll(cls, context):
         return (
@@ -49,6 +59,8 @@ class MustardUI_ModelToolkit_ClothInteractive(bpy.types.Operator):
         )  # Tack brush: tack id of each pinned vertex, -1 none
         self.stroke = False
         self.invert = False
+        if self.paused:
+            context.scene.MustardUI_ClothScene.brush = "PIN"
         # Stretch edges, for the Smooth brush
         sv = self.world.solver
         self.edges = sv.springs[sv.kinds == 0]
@@ -67,7 +79,7 @@ class MustardUI_ModelToolkit_ClothInteractive(bpy.types.Operator):
         context.workspace.status_text_set(
             "MustardUI Cloth: [1] Grab [2] Push [3] Smooth [4] Pin [5] Tack | [LMB] Apply, "
             "[Ctrl] Invert | [E] Range Grab | [ [ ] ] or [Ctrl Wheel] Radius | [P] Toggle Pin | "
-            "[Alt+P] Clear Pins | [R] Reset | [Esc / RMB] Exit"
+            "[Alt+P] Clear Pins | [Space] Pause | [R] Reset | [Esc / RMB] Exit"
         )
         wm.modal_handler_add(self)
         return {"RUNNING_MODAL"}
@@ -200,10 +212,11 @@ class MustardUI_ModelToolkit_ClothInteractive(bpy.types.Operator):
                 self.drag = (idx, start, k, anchor, offset)
                 world.solver.drag = (idx, start + offset, k)
                 world.solver.upload_attach()
-            t = time.perf_counter()
-            # Fixed frame time: a varying one shifts the unconverged rest shape every frame (jitter)
-            world.step(1 / 30)
-            self.step_ms = 0.9 * self.step_ms + 0.1 * (time.perf_counter() - t) * 1000
+            if not self.paused:
+                t = time.perf_counter()
+                # Fixed frame time: a varying one shifts the unconverged rest shape (jitter)
+                world.step(1 / 30)
+                self.step_ms = 0.9 * self.step_ms + 0.1 * (time.perf_counter() - t) * 1000
             STATS.update(fps=self.fps, step_ms=self.step_ms, running=True)
             context.area.tag_redraw()
             return {"PASS_THROUGH"}
@@ -326,6 +339,10 @@ class MustardUI_ModelToolkit_ClothInteractive(bpy.types.Operator):
             solver.upload_attach()
             return {"RUNNING_MODAL"}
 
+        if event.type == "SPACE" and event.value == "PRESS":
+            self.paused = not self.paused
+            return {"RUNNING_MODAL"}
+
         if event.type == "E" and event.value == "PRESS":
             context.scene.MustardUI_ClothScene.brush = "GRAB"
             self.range = not self.range
@@ -379,7 +396,8 @@ class MustardUI_ModelToolkit_ClothInteractive(bpy.types.Operator):
             if st.debug
             else ""
         )
-        blf.draw(font, f"{brush}{info}")
+        paused = "Paused [Space]   " if self.paused else ""
+        blf.draw(font, f"{paused}{brush}{info}")
         if self.circle(context):
             r_px = self.radius_px(context)
             shader = gpu.shader.from_builtin("UNIFORM_COLOR")

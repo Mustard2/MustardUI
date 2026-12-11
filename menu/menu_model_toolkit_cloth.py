@@ -65,6 +65,9 @@ class PANEL_PT_MustardUI_ModelToolkit_Cloth(ModelToolkitSection, bpy.types.Panel
                     text="Start Interactive Mode",
                     icon="PLAY",
                 )
+                row.operator(
+                    "mustardui.model_toolkit_cloth_interactive", text="", icon="PINNED"
+                ).paused = True
             row = col.row(align=True)
             row.operator(
                 "mustardui.model_toolkit_cloth_reset", text="Reset All", icon="LOOP_BACK"
