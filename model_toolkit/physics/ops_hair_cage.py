@@ -132,7 +132,7 @@ class MustardUI_ModelToolkit_HairCage(bpy.types.Operator):
     def _execute(self, context):
 
         # Without a model, the result is not added to its Physics Panel
-        res, arm = mustardui_active_object(context, config=ModelMode.MODEL_TOOLKIT)
+        res, arm = mustardui_active_object(context, config=ModelMode.ANY)
         addon_prefs = context.preferences.addons[base_package].preferences
 
         self.remove_temp_proxy(context)
@@ -689,7 +689,7 @@ class MustardUI_ModelToolkit_HairCage(bpy.types.Operator):
         layout.separator()
 
         row = layout.row()
-        row.enabled = active_object_operator_poll(context, config=ModelMode.MODEL_TOOLKIT)
+        row.enabled = active_object_operator_poll(context, config=ModelMode.ANY)
         row.prop(self, "add_to_panel")
 
     def invoke(self, context, event):

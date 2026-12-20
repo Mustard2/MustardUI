@@ -86,7 +86,7 @@ class MustardUI_ModelToolkit_CreateCollisionCage(bpy.types.Operator):
     def execute(self, context):
 
         # Without a model, the result is not added to its Physics Panel
-        res, arm = mustardui_active_object(context, config=ModelMode.MODEL_TOOLKIT)
+        res, arm = mustardui_active_object(context, config=ModelMode.ANY)
 
         def add_driver(source, target, prop, data_path, index=-1):
             """Add a driver to a property."""
@@ -382,7 +382,7 @@ class MustardUI_ModelToolkit_CreateCollisionCage(bpy.types.Operator):
         layout.separator()
 
         row = layout.row()
-        row.enabled = active_object_operator_poll(context, config=ModelMode.MODEL_TOOLKIT)
+        row.enabled = active_object_operator_poll(context, config=ModelMode.ANY)
         row.prop(self, "add_to_panel")
 
     def invoke(self, context, event):

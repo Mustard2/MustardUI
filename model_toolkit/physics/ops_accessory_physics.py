@@ -689,7 +689,7 @@ class MustardUI_ModelToolkit_AccessoryPhysics(bpy.types.Operator):
     def _execute(self, context):
         # Without a model, the accessory needs its own Armature modifier, and is not added
         # to the Physics Panel
-        res, arm = mustardui_active_object(context, config=ModelMode.MODEL_TOOLKIT)
+        res, arm = mustardui_active_object(context, config=ModelMode.ANY)
         arm = arm if res else None
         body = arm.MustardUI_RigSettings.model_body if arm else None
         target = context.active_object
@@ -993,7 +993,7 @@ class MustardUI_ModelToolkit_AccessoryPhysics(bpy.types.Operator):
         row.prop(self, "collision_margin")
 
         row = layout.row()
-        row.enabled = active_object_operator_poll(context, config=ModelMode.MODEL_TOOLKIT)
+        row.enabled = active_object_operator_poll(context, config=ModelMode.ANY)
         row.prop(self, "add_to_panel")
 
     def invoke(self, context, event):
