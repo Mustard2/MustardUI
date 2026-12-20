@@ -1,4 +1,5 @@
 import importlib
+import itertools
 import math
 import unittest
 
@@ -423,11 +424,14 @@ class TestOutfitsPhysicsSetup(BlenderTestCase):
 class TestJiggleParentToModel(BlenderTestCase):
     # Parent to Model keeps the cage on the body when the armature is not at the origin
     def test_cage_stays_on_body(self):
-        for op in (
-            bpy.ops.mustardui.model_toolkit_create_jiggle,
-            bpy.ops.mustardui.model_toolkit_create_jiggle_accurate,
+        for op, viewport in itertools.product(
+            (
+                bpy.ops.mustardui.model_toolkit_create_jiggle,
+                bpy.ops.mustardui.model_toolkit_create_jiggle_accurate,
+            ),
+            (False, True),
         ):
-            with self.subTest(op.idname_py()):
+            with self.subTest(op.idname_py(), viewport_model_selection=viewport):
                 reset_scene()
                 model = build_model()
                 configure_model(model)
@@ -440,8 +444,8 @@ class TestJiggleParentToModel(BlenderTestCase):
                 bm.free()
                 body.vertex_groups["spine"].add(range(len(body.data.vertices)), 1.0, "REPLACE")
                 settings = bpy.context.scene.MustardUI_Settings
-                settings.viewport_model_selection = False
-                settings.panel_model_selection_armature = arm.data
+                settings.viewport_model_selection = viewport
+                settings.panel_model_selection_armature = None if viewport else arm.data
 
                 before = set(bpy.data.objects)
                 for v in body.data.vertices:

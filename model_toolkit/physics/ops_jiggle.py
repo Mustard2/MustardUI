@@ -196,7 +196,7 @@ class MustardUI_ModelToolkit_CreateJiggle(bpy.types.Operator):
     def _execute(self, context):
 
         # Without a model, the cages are not added to its Physics Panel nor parented to it
-        res, arm = mustardui_active_object(context, config=ModelMode.MODEL_TOOLKIT)
+        res, arm = mustardui_active_object(context, config=ModelMode.ANY)
         parent = arm.MustardUI_RigSettings.model_armature_object if res else None
         addon_prefs = context.preferences.addons[base_package].preferences
 
@@ -782,7 +782,7 @@ class MustardUI_ModelToolkit_CreateJiggle(bpy.types.Operator):
         layout.prop(self, "name")
 
         col = layout.column(align=True)
-        col.enabled = active_object_operator_poll(context, config=ModelMode.MODEL_TOOLKIT)
+        col.enabled = active_object_operator_poll(context, config=ModelMode.ANY)
         col.prop(self, "parent_to_model")
         col.prop(self, "add_to_panel")
 
