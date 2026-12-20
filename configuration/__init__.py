@@ -2,6 +2,7 @@ from . import (
     definitions,
     ops_cleanmodel,
     ops_configuration,
+    ops_copy_settings,
     ops_quick_setup,
     ops_removearm,
     ops_removeui,
@@ -19,9 +20,11 @@ def register():
     ops_cleanmodel.register()
     ops_removeui.register()
     ops_removearm.register()
+    ops_copy_settings.register()
 
 
 def unregister():
+    ops_copy_settings.unregister()
     ops_removearm.unregister()
     ops_removeui.unregister()
     ops_cleanmodel.unregister()

@@ -142,10 +142,27 @@ def _move(source, target, names, delete_source):
     return bool(names)
 
 
-def _remap(props, mapping):
+def copy_properties(source, target, names, mapping):
+    """Copy the registered properties names of source to target, the IDs replaced by mapping."""
+    source_props = system_properties(source)
+    target_props = system_properties(target, create=True)
+    for name in names:
+        if name in target_props:
+            del target_props[name]
+        if source_props is not None and name in source_props:
+            target_props[name] = source_props[name]
+    _remap(target_props, mapping, [x for x in names if x in target_props])
+
+
+def copy_settings(source, target, mapping):
+    """Copy the settings of the source armature to target, the IDs replaced by mapping."""
+    copy_properties(settings_owner(source), settings_owner(target), _names(), mapping)
+
+
+def _remap(props, mapping, keys=None):
     """Replace the IDs in the ID properties props by their values in mapping, if any."""
     remapped = False
-    for key in props.keys():
+    for key in props.keys() if keys is None else keys:
         value = props[key]
         if isinstance(value, bpy.types.ID):
             if value in mapping:

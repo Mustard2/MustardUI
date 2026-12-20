@@ -76,6 +76,7 @@ class PANEL_PT_MustardUI_QuickSetup(MainPanel, bpy.types.Panel):
                 text="Scan for Other Settings",
                 icon="FILE_REFRESH",
             )
+            layout.operator("mustardui.copy_settings", icon="PASTEDOWN")
 
 
 class PANEL_PT_MustardUI_QuickSetup_Outfits(MainPanel, bpy.types.Panel):

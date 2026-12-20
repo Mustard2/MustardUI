@@ -4,6 +4,7 @@ import os
 import tempfile
 
 import bpy
+import test_configuration
 import test_morphs
 import test_outfits
 from fake_ui import Drawer, FakeLayout, FakeSelf, draw_all
@@ -526,4 +527,8 @@ class TestAddOutfitText(test_outfits.TestAddOutfit):
 
 
 class TestExportOutfitsText(test_outfits.TestExportOutfits):
+    settings_storage = "TEXT"
+
+
+class TestCopySettingsText(test_configuration.TestCopySettings):
     settings_storage = "TEXT"

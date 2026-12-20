@@ -32,9 +32,11 @@ class PANEL_PT_MustardUI_InitPanel(MainPanel, bpy.types.Panel):
         rig_settings = arm.MustardUI_RigSettings
 
         # General Settings
-        row = layout.row(align=False)
+        row = layout.row(align=True)
         row.label(text=arm.name, icon="OUTLINER_DATA_ARMATURE")
         row.operator("mustardui.configuration_smartcheck", icon="SHADERFX", text="")
+        row.operator("mustardui.copy_settings", icon="PASTEDOWN", text="")
+        row.separator()
         row.operator("wm.url_open", text="", icon="QUESTION").url = self.url_MustardUI_ConfigGuide
 
         box = layout.box()

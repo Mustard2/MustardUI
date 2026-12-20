@@ -279,3 +279,76 @@ class TestCleanModel(BlenderTestCase):
             extras_to_remove=checked_items("Extras - Glasses", "Extras - Hat"),
         )
         self.assertIsNone(self.rig_settings.extras_collection)
+
+
+class TestCopySettings(BlenderTestCase):
+    # Settings and custom properties move to the matching IDs of another model
+    def test_copy_settings(self):
+        source = build_model("Hinata")
+        configure_model(source, "Hinata")
+        bpy.ops.mustardui.configuration()
+        arm = source["armature"].data
+        keys = source["body"].data.shape_keys.key_blocks
+        normal_map = source["body"].data.materials[0].node_tree.nodes["Normal Map"]
+        casual = source["outfits"][0]
+        shirt = casual.objects["Casual - Shirt"]
+
+        def run(op, ptr, name, **kwargs):
+            prop = ptr.bl_rna.properties[name]
+            with bpy.context.temp_override(button_pointer=ptr, button_prop=prop):
+                op(**kwargs)
+
+        add = bpy.ops.mustardui.property_menuadd
+        run(add, keys["Smile"], "value")
+        run(add, keys["Blink"], "value")
+        run(add, normal_map.inputs["Strength"], "default_value")
+        run(add, shirt, "hide_render", outfit=casual.name, outfit_piece=shirt.name)
+        smile = arm.MustardUI_CustomProperties[0]
+        run(
+            bpy.ops.mustardui.property_menulink,
+            keys["Blink.L"],
+            "value",
+            parent_rna=smile.rna,
+            parent_path=smile.path,
+        )
+        arm["Smile"] = 0.7
+        bpy.ops.mustardui.configuration()
+
+        # The target has no Blink shape key and no Normal Map node
+        target = build_model("Rosemary")
+        target_keys = target["body"].data.shape_keys
+        target_keys.key_blocks["Blink"].name = "Wink"
+        nodes = target["body"].data.materials[0].node_tree.nodes
+        nodes.remove(nodes["Normal Map"])
+        bpy.context.scene.MustardUI_Settings.viewport_model_selection = True
+        set_active(target["armature"])
+        bpy.ops.mustardui.copy_settings(source=source["armature"].name)
+
+        trg = target["armature"].data
+        rig_settings = trg.MustardUI_RigSettings
+        self.assertTrue(trg.MustardUI_enable)
+        self.assertEqual(rig_settings.model_name, "Rosemary")
+        self.assertEqual(rig_settings.model_body, target["body"])
+        outfits = [x.collection for x in rig_settings.outfits_collections]
+        self.assertEqual(outfits, target["outfits"])
+        self.assertEqual(rig_settings.hair_collection, target["hair"])
+
+        cps = trg.MustardUI_CustomProperties
+        key_rna = f'bpy.data.shape_keys["{target_keys.name}"].key_blocks'
+        self.assertEqual([x.name for x in cps], ["Smile"])
+        self.assertEqual(cps[0].rna, key_rna + '["Smile"]')
+        self.assertEqual([x.rna for x in cps[0].linked_properties], [key_rna + '["Blink.L"]'])
+        outfit_cp = trg.MustardUI_CustomPropertiesOutfit[0]
+        self.assertEqual(outfit_cp.outfit, target["outfits"][0])
+        self.assertEqual(outfit_cp.outfit_piece.name, "Casual - Shirt.001")
+
+        # The values are copied, and the drivers of each model read its own armature
+        self.assertAlmostEqual(trg["Smile"], 0.7)
+        trg["Smile"] = 0.3
+        trg.update_tag()
+        arm.update_tag()
+        bpy.context.view_layer.update()
+        self.assertAlmostEqual(target_keys.key_blocks["Smile"].value, 0.3)
+        self.assertAlmostEqual(target_keys.key_blocks["Blink.L"].value, 0.3)
+        self.assertAlmostEqual(keys["Smile"].value, 0.7)
+        self.assertEqual(len(arm.MustardUI_CustomProperties), 3)
