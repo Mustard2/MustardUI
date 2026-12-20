@@ -165,6 +165,48 @@ def match_models(source, target, target_name):
     return mapping
 
 
+def property_drivers(rna, path):
+    """Drivers of the property at rna.path, one per array element."""
+    owner = evaluate_rna(rna)
+    full = owner.path_from_id() + path if path.startswith("[") else owner.path_from_id(path)
+    anim = owner.id_data.animation_data
+    return [x for x in anim.drivers if x.data_path == full] if anim else []
+
+
+def replaceable_driver(fcurve):
+    """Driver of a custom property, reading only armature custom properties, or broken one."""
+    driver = fcurve.driver
+    if not fcurve.is_valid or not driver.is_valid:
+        return True
+    if driver.variables and all(
+        x.type == "SINGLE_PROP"
+        and isinstance(x.targets[0].id, bpy.types.Armature)
+        and x.targets[0].data_path.startswith('["')
+        for x in driver.variables
+    ):
+        return True
+
+    # Variables shown in red: invalid name, missing ID, property or bone
+    for variable in driver.variables:
+        if not variable.is_name_valid:
+            return True
+        if variable.type == "CONTEXT_PROP":
+            continue
+        for target in variable.targets[: 2 if variable.type.endswith("_DIFF") else 1]:
+            if target.id is None:
+                return True
+            if variable.type == "SINGLE_PROP":
+                try:
+                    target.id.path_resolve(target.data_path)
+                except ValueError:
+                    return True
+            elif target.bone_target:
+                pose = getattr(target.id, "pose", None)
+                if pose is not None and target.bone_target not in pose.bones:
+                    return True
+    return False
+
+
 def retarget(item, mapping, driven):
     """Point the path of a copied custom or linked property to the target, or say why not."""
     match = ROOT_ID.match(item.rna)
@@ -178,10 +220,6 @@ def retarget(item, mapping, driven):
             name = bpy.utils.escape_identifier(mapping[source].name)
             rna = f'bpy.data.{match[1]}["{name}"]{item.rna[match.end() :]}'
 
-    # The drivers of the source model would be replaced
-    if driven and rna == item.rna:
-        return "driven by the source model"
-
     src_value = evaluate_rna(mustardui_cp_path(item.rna, item.path))
     value = evaluate_rna(mustardui_cp_path(rna, item.path))
     if (
@@ -191,12 +229,16 @@ def retarget(item, mapping, driven):
     ):
         return "property not found"
 
+    # Drivers of other custom properties are replaced, as of the source on shared materials
+    if driven and not all(map(replaceable_driver, property_drivers(rna, item.path))):
+        return "driven by another driver"
+
     item.rna = rna
     return None
 
 
 class MustardUI_CopySettings(bpy.types.Operator):
-    """Copy the settings of another model to this one.\nObjects, collections and materials are matched by name, without the model name, and custom properties are copied only if their target is found"""  # noqa: E501
+    """Copy the settings of another model to this one.\nObjects, collections and materials are matched by name, without the model name, and custom properties are copied only if their target is found and not driven by other valid drivers.\nShared materials are moved to this model"""  # noqa: E501
 
     bl_idname = "mustardui.copy_settings"
     bl_label = "Copy Settings from Model"
@@ -270,6 +312,7 @@ class MustardUI_CopySettings(bpy.types.Operator):
 
         # Custom properties pointing to the target model, with their values and drivers
         skipped = []
+        moved = []
         for src_list, trg_list in (
             (source.MustardUI_CustomProperties, target.MustardUI_CustomProperties),
             (source.MustardUI_CustomPropertiesOutfit, target.MustardUI_CustomPropertiesOutfit),
@@ -305,7 +348,15 @@ class MustardUI_CopySettings(bpy.types.Operator):
                     target.property_overridable_library_set(
                         f'["{bpy.utils.escape_identifier(name)}"]', True
                     )
-                    for x in [cp, *cp.linked_properties]:
+                    items = [cp, *cp.linked_properties]
+                    if any(
+                        v.targets[0].id == source
+                        for x in items
+                        for fcurve in property_drivers(x.rna, x.path)
+                        for v in fcurve.driver.variables
+                    ):
+                        moved.append(cp.name)
+                    for x in items:
                         mustardui_add_driver(target, x.rna, x.path, name)
 
         # Outfits and physics items of the source only
@@ -329,12 +380,14 @@ class MustardUI_CopySettings(bpy.types.Operator):
             print("MustardUI - Not found on the target: " + ", ".join(missing))
         for x in skipped:
             print("MustardUI - Custom property not copied: " + x)
+        for x in moved:
+            print("MustardUI - Custom property moved from the source model: " + x)
 
-        if skipped:
+        if skipped or moved:
             self.report(
                 {"WARNING"},
-                f"MustardUI - Settings copied, {len(skipped)} custom properties not copied. "
-                "Check the console for details.",
+                f"MustardUI - Settings copied, {len(skipped)} custom properties not copied, "
+                f"{len(moved)} moved from the source model. Check the console for details.",
             )
         else:
             self.report({"INFO"}, "MustardUI - Settings copied.")

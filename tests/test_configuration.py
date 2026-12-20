@@ -301,6 +301,7 @@ class TestCopySettings(BlenderTestCase):
         add = bpy.ops.mustardui.property_menuadd
         run(add, keys["Smile"], "value")
         run(add, keys["Blink"], "value")
+        run(add, keys["Blink.R"], "value")
         run(add, normal_map.inputs["Strength"], "default_value")
         run(add, shirt, "hide_render", outfit=casual.name, outfit_piece=shirt.name)
         smile = arm.MustardUI_CustomProperties[0]
@@ -314,12 +315,17 @@ class TestCopySettings(BlenderTestCase):
         arm["Smile"] = 0.7
         bpy.ops.mustardui.configuration()
 
-        # The target has no Blink shape key and no Normal Map node
+        # The target has no Blink shape key, the skin of the source, a driver on Blink.R and a
+        # broken one on Smile
         target = build_model("Rosemary")
         target_keys = target["body"].data.shape_keys
         target_keys.key_blocks["Blink"].name = "Wink"
-        nodes = target["body"].data.materials[0].node_tree.nodes
-        nodes.remove(nodes["Normal Map"])
+        skin = source["body"].data.materials[0]
+        target["body"].data.materials[0] = skin
+        for key, path in (("Blink.R", "location[0]"), ("Smile", '["Missing"]')):
+            var = target_keys.key_blocks[key].driver_add("value").driver.variables.new()
+            var.targets[0].id = target["armature"]
+            var.targets[0].data_path = path
         bpy.context.scene.MustardUI_Settings.viewport_model_selection = True
         set_active(target["armature"])
         bpy.ops.mustardui.copy_settings(source=source["armature"].name)
@@ -335,7 +341,7 @@ class TestCopySettings(BlenderTestCase):
 
         cps = trg.MustardUI_CustomProperties
         key_rna = f'bpy.data.shape_keys["{target_keys.name}"].key_blocks'
-        self.assertEqual([x.name for x in cps], ["Smile"])
+        self.assertEqual([x.name for x in cps], ["Smile", "Strength"])
         self.assertEqual(cps[0].rna, key_rna + '["Smile"]')
         self.assertEqual([x.rna for x in cps[0].linked_properties], [key_rna + '["Blink.L"]'])
         outfit_cp = trg.MustardUI_CustomPropertiesOutfit[0]
@@ -351,4 +357,11 @@ class TestCopySettings(BlenderTestCase):
         self.assertAlmostEqual(target_keys.key_blocks["Smile"].value, 0.3)
         self.assertAlmostEqual(target_keys.key_blocks["Blink.L"].value, 0.3)
         self.assertAlmostEqual(keys["Smile"].value, 0.7)
-        self.assertEqual(len(arm.MustardUI_CustomProperties), 3)
+        self.assertEqual(len(arm.MustardUI_CustomProperties), 4)
+
+        # The driver of the shared skin moves to the target, the valid other driver is kept
+        drivers = skin.node_tree.animation_data.drivers
+        strength = drivers.find('nodes["Normal Map"].inputs[0].default_value')
+        self.assertEqual(strength.driver.variables[0].targets[0].id, trg)
+        blink = target_keys.animation_data.drivers.find('key_blocks["Blink.R"].value')
+        self.assertEqual(blink.driver.variables[0].targets[0].data_path, "location[0]")
