@@ -6,6 +6,7 @@ import bpy
 import gpu
 import numpy as np
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 W = 1024  # texture width; element i lives at (i % W, i // W)
 GROUP = 64
@@ -1170,7 +1171,8 @@ def place_result_modifier(obj, sim_mesh):
 # Collider modifiers deforming it beyond its Armature, e.g. MustardUI physics cages (Surface Deform)
 BODY_DEFORMERS = {"SURFACE_DEFORM", "MESH_DEFORM", "LATTICE", "HOOK", "CLOTH", "SOFT_BODY"}
 
-SOFT_PIN_K = 1000.0  # N/m of the springs in the Soft Radius of a Pin Empty
+PIN_K = 1.0e5  # N/m of the springs of Pin Empties at their center
+PIN_SOFTEN = 1.0e-3  # their stiffness at the Radius, relative to the center
 SIMS = {}  # cloth object name -> Cloth, all simulated together in WORLD
 WORLD = {"world": None}
 
@@ -1191,19 +1193,20 @@ class Cloth:
         mod.show_viewport = mod.show_render = True
         (self.rest, self.edges, self.polys), ev, me = evaluated_up_to(context, obj, mod)
         # Pinned: weighted above 0.5 in the pin group or in the group of a Pin Empty
-        names = [pin_group] + [g for _, g, _ in empties]
+        names = [pin_group] + [g for _, g, _, _ in empties] + [g for *_, g in empties]
         index = {obj.vertex_groups[g].index: g for g in names if g in obj.vertex_groups}
         weighted = {g: np.zeros(len(self.rest), bool) for g in index.values()}
         for v in me.vertices:
             for g in v.groups:
                 if g.group in index and g.weight > 0.5:
                     weighted[index[g.group]][v.index] = True
-        self.group_pins = weighted.get(pin_group, np.zeros(len(self.rest), bool))
-        self.pins = self.group_pins.copy()
-        self.empty_pins = [(e, np.flatnonzero(weighted[g])) for e, g, _ in empties if g in weighted]
-        self.soft = {e: r for e, _, r in empties}  # Soft Radius of each Pin Empty
-        for _, idx in self.empty_pins:
-            self.pins[idx] = True
+        self.pins = weighted.get(pin_group, np.zeros(len(self.rest), bool))
+        # Pin Empties pin their vertices or hold them by springs, by Influence and Smooth
+        none = np.zeros(len(self.rest), bool)
+        self.empty_pins = [(e, np.flatnonzero(weighted.get(g, none))) for e, g, _, _ in empties]
+        self.radius = {e: r for e, _, r, _ in empties}
+        # Grip groups: held in place of the cloth around the Empty
+        self.grips = {e: np.flatnonzero(weighted[g]) for e, *_, g in empties if g in weighted}
         ev.to_mesh_clear()
         self.source_verts = len(obj.data.vertices)
         self.inv = np.linalg.inv(np.array(obj.matrix_world))
@@ -1237,6 +1240,12 @@ class Cloth:
     @property
     def obj(self):
         return bpy.data.objects[self.obj_name]
+
+    def pin_settings(self, name):
+        """Influence and Smooth of the Pin Empty, read each step: they may be animated"""
+        items = self.obj.MustardUI_Cloth.pin_empties
+        x = next((x for x in items if x.empty and x.empty.name == name), None)
+        return (x.influence, x.smooth) if x else (1.0, 0.0)
 
     def source(self, context):
         """World positions of the mesh evaluated up to the Result modifier (Armature applied)"""
@@ -1376,57 +1385,70 @@ class World:
         cloth.pin_bind = (idx, *surface_bind(self.solver.pin_pos[idx], verts, tris))
 
     def bind_empties(self, pos):
-        """Pin Empties: their vertices kept where they are in each Empty's space; the ones in the
-        Soft Radius follow a share of its motion, all of it at the Empty, none at the radius"""
+        """Pin Empties: their vertices kept where they are in each Empty's space, with their
+        distance to it (or to its Grip group) in Radius units for the falloff"""
         self.empty_bind = []
         self.solver.soft_k = np.zeros(self.solver.n)
         for c in self.cloths:
-            for name, pinned in c.empty_pins:
+            for name, picked in c.empty_pins:
                 empty = bpy.data.objects.get(name)
-                if empty is not None and len(pinned):
-                    m, r = np.array(empty.matrix_world), c.soft.get(name, 0.0)
-                    d = np.linalg.norm(pos[c.span] - m[:3, 3], axis=1)
-                    soft = np.flatnonzero(d < r)
-                    t = 1 - d[soft] / max(r, 1e-9)
-                    idx = np.concatenate([pinned, soft]) + c.span.start
-                    inv = np.linalg.inv(m)
-                    local = pos[idx] @ inv[:3, :3].T + inv[:3, 3]
-                    # Not pulled, they keep their offset to the skinned shape
-                    soft += c.span.start
-                    offset = pos[soft] - self.solver.follow_target[soft]
-                    share = t * t * (3 - 2 * t)
-                    self.empty_bind.append([name, idx, local, None, len(pinned), share, offset])
+                if empty is None:
+                    continue
+                m, p, grip = np.array(empty.matrix_world), pos[c.span], c.grips.get(name)
+                if grip is None:
+                    verts = picked
+                    d = np.linalg.norm(p[verts] - m[:3, 3], axis=1)
+                else:
+                    # The Grip group and the cloth within the Radius of it
+                    kd = KDTree(len(grip))
+                    for i, co in enumerate(p[grip]):
+                        kd.insert(co, i)
+                    kd.balance()
+                    d = np.array([kd.find(co)[2] for co in p])
+                    verts = np.flatnonzero(d < c.radius[name])
+                    d = d[verts]
+                if not len(verts):
+                    continue
+                idx = verts + c.span.start
+                inv = np.linalg.inv(m)
+                local = pos[idx] @ inv[:3, :3].T + inv[:3, 3]
+                # Not pulled, they keep their offset to the skinned shape
+                offset = pos[idx] - self.solver.follow_target[idx]
+                self.empty_bind.append([name, idx, local, None, d / c.radius[name], offset, c])
 
     def set_pin_empty(self, cloth, name, idx):
-        """New vertices of a Pin Empty (its cloth's), pinned where they are now"""
-        old = next((i for e, i in cloth.empty_pins if e == name), None)
-        if old is None:
-            return
-        sv, start = self.solver, cloth.span.start
-        sv.pins[old + start] = cloth.group_pins[old]
+        """New vertices of a Pin Empty (its cloth's), held where they are now"""
         cloth.empty_pins = [(e, idx if e == name else i) for e, i in cloth.empty_pins]
-        for _, i in cloth.empty_pins:
-            sv.pins[i + start] = True
-        sv.pin_pos[idx + start] = self.pos[idx + start]
         self.bind_empties(self.pos)
-        sv.upload_attach()
+        self.update_empties(force=True)
 
     def update_empties(self, force=False):
         """Pins of the Empties that moved (animated, by hand) follow them; force: after the other
         pins were moved, theirs included: Pin Empties win"""
-        moved = False
+        moved, sv = False, self.solver
         for bind in self.empty_bind:
-            empty = bpy.data.objects.get(bind[0])
-            m = np.array(empty.matrix_world) if empty is not None else None
-            if m is not None and (force or bind[3] is None or not np.array_equal(m, bind[3])):
-                _, idx, local, _, n, share, offset = bind
-                bind[3] = m
-                world, sv = local @ m[:3, :3].T + m[:3, 3], self.solver
-                sv.pin_pos[idx[:n]] = world[:n]
-                base = sv.follow_target[idx[n:]] + offset
-                sv.soft_target[idx[n:]] = base + share[:, None] * (world[n:] - base)
-                sv.soft_k[idx[n:]] = SOFT_PIN_K
-                moved = True
+            name, idx, local, last, u, offset, c = bind
+            empty = bpy.data.objects.get(name)
+            if empty is None:
+                continue
+            # Matrix, Influence and Smooth: any change moves the cloth
+            state = np.append(np.array(empty.matrix_world), c.pin_settings(name))
+            if not force and last is not None and np.array_equal(state, last):
+                continue
+            bind[3], m, (f, s) = state, state[:16].reshape(4, 4), state[16:]
+            world = local @ m[:3, :3].T + m[:3, 3]
+            # All of the Influence out to (1 - Smooth) of the Radius, fading to none at it
+            t = np.clip((1 - u) / max(s, 1e-6), 0.0, 1.0)
+            w = t * t * (3 - 2 * t)
+            share = f * w
+            # Springs toward that share of the Empty's motion: stiff at the center, softer out to
+            # the Radius, where the cloth spreads long pulls instead of spiking; free at none
+            base = sv.follow_target[idx] + offset
+            sv.soft_target[idx] = base + share[:, None] * (world - base)
+            sv.soft_k[idx] = np.where(w > 0, PIN_K * f * PIN_SOFTEN ** (1 - w), 0.0)
+            sv.pins[idx] = (share >= 1) | sv.group_pins[idx]
+            sv.pin_pos[idx] = world
+            moved = True
         if moved:
             self.release_follow()
             self.solver.upload_attach()
@@ -1436,9 +1458,10 @@ class World:
         sv = self.solver
         sv.follow_scale = np.ones(sv.n)
         target = sv.follow_target
-        for _, bound, _, _, n, _, _ in self.empty_bind:
-            idx = bound[:n]
-            pull = np.linalg.norm((sv.pin_pos[idx] - target[idx]).mean(0))
+        for _, idx, _, state, _, offset, _ in self.empty_bind:
+            if state is None:  # its Empty was deleted
+                continue
+            pull = np.linalg.norm(sv.soft_target[idx] - target[idx] - offset, axis=1).max()
             if pull < 1e-4:
                 continue
             center = target[idx].mean(0)
@@ -1549,7 +1572,7 @@ class World:
         for c in self.cloths:
             idx = np.flatnonzero(sv.pins[c.span])
             pinned = c.target is None and len(idx)
-            if not pinned and c.fabric["follow"] <= 0:
+            if not pinned and c.fabric["follow"] <= 0 and not c.empty_pins:
                 continue
             src = c.source(context)
             sv.follow_target[c.span] = src
@@ -1589,6 +1612,18 @@ class World:
         self.body_dirty = True
         self.solver.stuck[:] = False
         self.solver.follow_target = pos.copy()
+        # Pin Empties catch the cloth within their Radius, where they are at the start frame
+        for c in self.cloths:
+            for name, _ in c.empty_pins:
+                empty = bpy.data.objects.get(name)
+                if empty is not None and name not in c.grips:
+                    d = np.linalg.norm(
+                        pos[c.span] - np.array(empty.matrix_world.translation), axis=1
+                    )
+                    c.empty_pins = [
+                        (e, np.flatnonzero(d < c.radius[e]) if e == name else i)
+                        for e, i in c.empty_pins
+                    ]
         self.bind_empties(pos)
         # Colliders deformed beyond their Armature (physics cages): Follow Body pulls toward their
         # surface, each vertex bound to its nearest triangle; the outfit's Armature shape ignores it

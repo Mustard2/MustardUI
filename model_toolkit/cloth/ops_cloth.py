@@ -7,6 +7,7 @@ from .settings import (
     STATE,
     active_cloth,
     cloth_objects,
+    current_world,
     guess_collider,
     pin_radius_update,
     rebuild_report,
@@ -65,8 +66,12 @@ class MustardUI_ModelToolkit_ClothReset(bpy.types.Operator):
     all: bpy.props.BoolProperty(name="All", description="Reset every cloth")
 
     def execute(self, context):
-        world = solver.WORLD["world"]
         obj = active_cloth(context)
+        try:
+            world = current_world(context)  # none since the file was loaded: built to reset it
+        except Exception as e:  # noqa: BLE001 - shader or mesh errors end up in the report
+            self.report({"ERROR"}, f"MustardUI - {e}")
+            return {"CANCELLED"}
         if world and (self.all or (obj and obj.name in solver.SIMS)):
             world.reset(None if self.all else solver.SIMS[obj.name])
             world.cache.clear()

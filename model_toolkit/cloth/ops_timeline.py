@@ -32,10 +32,12 @@ def frame_post(scene, *args):
     if world is not None:
         # A frame change moves the body: interactive steps re-read colliders and pin sources
         world.body_dirty = world.sources_dirty = True
-    if world is None or scene.MustardUI_ClothScene.mode != "ANIMATION" or f in world.cache:
-        return
-    if bpy.app.is_job_running("RENDER"):
+    if scene.MustardUI_ClothScene.mode != "ANIMATION" or bpy.app.is_job_running("RENDER"):
         return  # renders read the cache: bake first
+    if world is None and f == scene.frame_start and solver.gpu_available():
+        world = current_world(bpy.context)  # none since the file was loaded
+    if world is None or f in world.cache:
+        return
     if f == scene.frame_start:
         world.start(bpy.context)
     elif world.frame == f - 1:

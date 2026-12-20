@@ -59,6 +59,14 @@ class TestCloth(BlenderTestCase):
         # The box top is at z 1.3: the middle of the sheet rests on it
         middle = np.linalg.norm(pos[:, :2], axis=1) < 0.2
         self.assertGreater(pos[middle, 2].min(), 1.3 - 0.003)
+        # After a file load the drape is shown without a simulation: Reset still resets it
+        scene.frame_set(20)
+        solver.file_loaded()
+        bpy.ops.mustardui.model_toolkit_cloth_reset(all=True)
+        helper = bpy.data.objects[solver.helper_name(sheet)].data
+        co = np.empty(len(helper.vertices) * 3)
+        helper.vertices.foreach_get("co", co)
+        self.assertTrue(np.allclose(co[2::3], 0.0, atol=1e-5))  # the sheet's own plane
 
     # Collision off: the sheet falls through the box; the X removes the cloth from its mesh
     @unittest.skipUnless(solver.gpu_available(), "Needs a GPU with compute shaders")
@@ -141,6 +149,11 @@ class TestCloth(BlenderTestCase):
         self.assertEqual(bpy.ops.mustardui.model_toolkit_cloth_add_pin_empty(), {"FINISHED"})
         item = sheet.MustardUI_Cloth.pin_empties[0]
         empty, group = item.empty, item.group
+        # Picking the Empty pins the cloth around it
+        sheet.vertex_groups[group].remove(list(range(len(sheet.data.vertices))))
+        item.empty = empty
+        index = sheet.vertex_groups[group].index
+        self.assertTrue(any(g.group == index for v in sheet.data.vertices for g in v.groups))
         # A larger radius pins more of the cloth, at once
         pinned = len(solver.WORLD["world"].empty_bind[0][1])
         item.radius = 0.1
@@ -152,22 +165,42 @@ class TestCloth(BlenderTestCase):
         scene.frame_start, scene.frame_end = 1, 20
         bpy.ops.mustardui.model_toolkit_cloth_bake()
         world = solver.WORLD["world"]
-        pinned = world.empty_bind[0][1]
-        lift = world.cache[20][0][pinned, 2] - world.cache[1][0][pinned, 2]
-        self.assertTrue(np.allclose(lift, 0.15, atol=0.002))
-        # Follow Body lets go around the pull: the cloth next to the pin is lifted too
+        # All of it follows out to (1 - Smooth) of the Radius
+        bind = world.empty_bind[0]
+        core = bind[1][bind[4] < 1 - item.smooth]
+        lift = world.cache[20][0][core, 2] - world.cache[1][0][core, 2]
+        self.assertTrue(np.allclose(lift, 0.15, atol=0.003))
+        # Follow Body lets go around the pull: the cloth next to the Radius is lifted too
         rest = world.cache[1][0]
-        near = np.abs(np.linalg.norm(rest - rest[pinned].mean(0), axis=1) - 0.15) < 0.01
-        lift = (world.cache[20][0][near, 2] - rest[near, 2]).mean()
-        self.assertGreater(lift, 0.07)
-        # The Soft Radius pulls a share of the Empty's motion, none past it
-        far = np.abs(np.linalg.norm(rest - rest[pinned].mean(0), axis=1) - 0.25) < 0.01
-        self.assertGreater((world.cache[20][0][far, 2] - rest[far, 2]).mean(), 0.02)
-        item.soft_radius = 0.2
+        near = np.abs(np.linalg.norm(rest - rest[core].mean(0), axis=1) - 0.15) < 0.01
+        self.assertGreater((world.cache[20][0][near, 2] - rest[near, 2]).mean(), 0.03)
+        # A keyed Influence: that share of the motion, the animation over the slider
+        item.influence = 0.5
+        item.keyframe_insert("influence", frame=1)
+        item.influence = 1.0
         bpy.ops.mustardui.model_toolkit_cloth_bake()
-        soft = solver.WORLD["world"].cache[20][0]
-        self.assertLess((soft[far, 2] - rest[far, 2]).mean(), 0.01)
-
+        world = solver.WORLD["world"]
+        lift = world.cache[20][0][core, 2] - world.cache[1][0][core, 2]
+        self.assertTrue(np.allclose(lift, 0.075, atol=0.003))
+        # Playback holds the cloth within the Radius of where the Empty is at the start frame
+        empty.location.x = empty.location.y = -0.3
+        empty.keyframe_insert("location", frame=1)
+        bpy.ops.mustardui.model_toolkit_cloth_bake()
+        bind = solver.WORLD["world"].empty_bind[0]
+        caught = solver.WORLD["world"].cache[1][0][bind[1], :2]
+        self.assertLess(np.linalg.norm(caught + 0.3, axis=1).max(), 0.101)
+        # A Grip group is held in place of the cloth around the Empty: a whole edge is lifted
+        sheet.animation_data_clear()
+        item.influence = 1.0
+        co = np.array([v.co for v in sheet.data.vertices])
+        edge = np.flatnonzero(co[:, 1] > 0.39)
+        sheet.vertex_groups.new(name="Edge").add(edge.tolist(), 1.0, "REPLACE")
+        item.grip = "Edge"
+        bpy.ops.mustardui.model_toolkit_cloth_rebuild()
+        bpy.ops.mustardui.model_toolkit_cloth_bake()
+        world = solver.WORLD["world"]
+        lift = world.cache[20][0][edge, 2] - world.cache[1][0][edge, 2]
+        self.assertTrue(np.allclose(lift, 0.15, atol=0.003))
         bpy.ops.mustardui.model_toolkit_cloth_remove_pin_empty()
         self.assertEqual(len(sheet.MustardUI_Cloth.pin_empties), 0)
         self.assertIsNone(sheet.vertex_groups.get(group))

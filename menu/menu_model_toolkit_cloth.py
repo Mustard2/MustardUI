@@ -242,6 +242,9 @@ class PANEL_PT_MustardUI_ModelToolkit_Cloth_Pinning(SelectedClothSubPanel, bpy.t
         col = row.column(align=True)
         col.operator("mustardui.model_toolkit_cloth_add_pin_empty", text="", icon="ADD")
         col.operator("mustardui.model_toolkit_cloth_remove_pin_empty", text="", icon="REMOVE")
+        if 0 <= st.pin_empties_index < len(st.pin_empties):
+            item = st.pin_empties[st.pin_empties_index]
+            layout.prop_search(item, "grip", obj, "vertex_groups", icon="GROUP_VERTEX")
 
 
 class PANEL_PT_MustardUI_ModelToolkit_Cloth_Sewing(SelectedClothSubPanel, bpy.types.Panel):

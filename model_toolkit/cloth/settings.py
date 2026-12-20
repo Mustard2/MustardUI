@@ -101,6 +101,10 @@ def mesh_poll(self, obj):
     return obj.type == "MESH" and obj != self.id_data
 
 
+def empty_poll(self, obj):
+    return obj.type == "EMPTY"
+
+
 def vertices_near(obj, center, radius):
     """Vertices of the cloth as shown within radius of center: (mesh ones, simulation ones)"""
     cloth, world = solver.SIMS.get(obj.name), solver.WORLD["world"]
@@ -108,8 +112,10 @@ def vertices_near(obj, center, radius):
     if cloth is not None and world is not None:
         pos = world.pos[cloth.span]
     else:
-        co = np.empty(n * 3)
-        obj.data.vertices.foreach_get("co", co)
+        # The helper mesh holds the drape shown, the mesh is its rest shape
+        me = getattr(bpy.data.objects.get(solver.helper_name(obj)), "data", obj.data)
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
         m = np.array(obj.matrix_world)
         pos = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
     near = np.linalg.norm(pos - np.array(center), axis=1) < radius
@@ -128,41 +134,52 @@ def pin_radius_update(self, context):
     group.add(mesh_idx.tolist(), 1.0, "REPLACE")
     cloth, world = solver.SIMS.get(obj.name), solver.WORLD["world"]
     if cloth is not None and world is not None:
+        cloth.radius[empty.name] = self.radius
         world.set_pin_empty(cloth, empty.name, sim_idx)
 
 
-def pin_soft_update(self, context):
-    """The cloth within the Soft Radius is pulled by the Empty, at once"""
-    cloth, world = solver.SIMS.get(self.id_data.name), solver.WORLD["world"]
-    if cloth is not None and world is not None and self.empty is not None:
-        cloth.soft[self.empty.name] = self.soft_radius
-        world.bind_empties(world.pos)
-        world.update_empties(force=True)
-
-
 class MustardUI_ModelToolkit_ClothPinEmpty(bpy.types.PropertyGroup):
-    """Vertices pinned to an Empty: they follow its animation"""
+    """Cloth around an Empty: it follows the Empty's animation"""
 
     empty: bpy.props.PointerProperty(
-        name="Empty", type=bpy.types.Object, description="Applied on Rebuild"
+        name="Empty",
+        type=bpy.types.Object,
+        poll=empty_poll,
+        description="The cloth within the Radius of it follows it (applied on Rebuild)",
+        update=pin_radius_update,
     )
     group: bpy.props.StringProperty(name="Vertex Group")
+    grip: bpy.props.StringProperty(
+        name="Grip",
+        description="Hold this vertex group (a waistband loop) and the cloth within the Radius of "
+        "it, in place of the cloth around the Empty (applied on Rebuild)",
+    )
     radius: bpy.props.FloatProperty(
         name="Radius",
-        description="Cloth within this distance of the Empty is pinned to it",
+        description="Cloth within this distance of the Empty (or of its Grip) follows it (in "
+        "Animation, where the Empty is at the start frame)",
         default=0.05,
         min=0.001,
         subtype="DISTANCE",
         update=pin_radius_update,
     )
-    soft_radius: bpy.props.FloatProperty(
-        name="Soft Radius",
-        description="Cloth within this distance of the Empty is pulled along by springs, softer "
-        "farther out (0: off)",
-        default=0.0,
+    influence: bpy.props.FloatProperty(
+        name="Influence",
+        description="How much of the Empty's motion the cloth follows: 1 all of it, 0 none "
+        "(animatable)",
+        default=1.0,
         min=0.0,
-        subtype="DISTANCE",
-        update=pin_soft_update,
+        max=1.0,
+        subtype="FACTOR",
+    )
+    smooth: bpy.props.FloatProperty(
+        name="Smooth",
+        description="Falloff of the Influence within the Radius: 0 all of it follows, 1 it fades "
+        "from the Empty's center to none at the Radius (animatable)",
+        default=0.5,
+        min=0.0,
+        max=1.0,
+        subtype="FACTOR",
     )
 
 
@@ -381,7 +398,7 @@ def build_world(context):
     cloths = []
     for o in objs:
         st = o.MustardUI_Cloth
-        empties = [(x.empty.name, x.group, x.soft_radius) for x in st.pin_empties if x.empty]
+        empties = [(x.empty.name, x.group, x.radius, x.grip) for x in st.pin_empties if x.empty]
         cloths.append(
             solver.Cloth(
                 context, o, st.pin_group, fabric_params(st), st.pin_target, st.sim_mesh, empties
