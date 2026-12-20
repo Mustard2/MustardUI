@@ -301,6 +301,8 @@ class MustardUI_CopySettings(bpy.types.Operator):
 
         mapping = match_models(source_obj, target_obj, model_name)
         copy_settings(source, target, mapping)
+        # The copy replaces the settings, freeing the ones rig_settings pointed to
+        rig_settings = target.MustardUI_RigSettings
         for coll in source.collections_all:
             if coll.name in target.collections_all:
                 copy_properties(
