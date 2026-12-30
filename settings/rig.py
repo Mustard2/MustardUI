@@ -4,7 +4,7 @@ import bpy
 from bpy.props import StringProperty
 
 from ..armature.helper_functions import update_hair_armatures
-from ..hair.helper_functions import store_current_hair
+from ..hair.helper_functions import HAIR_NONE, store_current_hair
 from ..misc.enum_items import keep_enum_strings
 from ..misc.icons import get_hair_icon
 from ..misc.set_bool import set_bool
@@ -772,7 +772,13 @@ class MustardUI_RigSettings(bpy.types.PropertyGroup):
             if obj.type in {"MESH", "CURVES"}
         ]
 
-        return keep_enum_strings(sorted(items))
+        if not items:
+            return []
+
+        items = sorted(items)
+        items.append((HAIR_NONE, "None", "Hide all Hair objects", "X", len(objects)))
+
+        return keep_enum_strings(items)
 
     # Function to update the requested hair
     def hair_list_update(self, context):

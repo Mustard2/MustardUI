@@ -2,6 +2,8 @@ from ..armature.helper_functions import update_hair_armatures
 from ..misc.geometry_nodes import node_group_has_simulation
 from ..misc.set_bool import set_bool
 
+HAIR_NONE = "None"
+
 
 def set_object_visibility(obj, visible, rig_settings):
     """Set object and relevant modifiers visibility"""

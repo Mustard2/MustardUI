@@ -2,7 +2,7 @@ import bpy
 
 from .. import __package__ as base_package
 from ..configuration.naming_convention import strip_naming_convention
-from ..hair.helper_functions import hair_switcher_active
+from ..hair.helper_functions import HAIR_NONE, hair_switcher_active
 from ..misc.geometry_nodes import (
     draw_geometry_nodes_modifier_inputs,
     geometry_nodes_modifier_inputs,
@@ -193,7 +193,7 @@ class PANEL_PT_MustardUI_Hair(MainPanel, bpy.types.Panel):
             # showing a second Hair on top of it
             switcher_active = hair_switcher_active(rig_settings)
 
-            if hair_num > 1:
+            if hair_num > 0:
                 row = layout.row(align=True)
                 sub = row.row(align=True)
                 sub.enabled = not switcher_active
@@ -202,92 +202,82 @@ class PANEL_PT_MustardUI_Hair(MainPanel, bpy.types.Panel):
                 if switcher_active:
                     layout.label(text="Hair disabled by an Outfit piece.", icon="INFO")
 
-            elif hair_num > 0:
-                obj = hairs[0]
-                row = layout.row(align=True)
-                row.label(
-                    text=strip_naming_convention(
-                        obj.name,
-                        rig_settings.hair_collection.name,
-                        rig_settings.model_MustardUI_naming_convention,
-                    ),
-                    icon="OUTLINER_OB_" + obj.type,
-                )
+                if rig_settings.hair_list != HAIR_NONE:
+                    try:
+                        obj = context.scene.objects[rig_settings.hair_list]
 
-            try:
-                obj = context.scene.objects[rig_settings.hair_list]
-
-                # Physics
-                pi = None
-                for pii in [x for x in physics_settings.items]:
-                    if pii.outfit_object == obj:
-                        pi = pii
-                        break
-                if pi is not None:
-                    col2 = row.column(align=True)
-                    col2.enabled = physics_settings.enable_physics
-                    col2.prop(
-                        obj.MustardUI_OutfitSettings,
-                        "enable_pi_physics",
-                        text="",
-                        icon="PHYSICS" if pi.type != "COLLISION" else "MOD_PHYSICS",
-                    )
-                    if pi.type != "COLLISION":
-                        col2 = row.column(align=True)
-                        col2.enabled = physics_settings.enable_physics
-                        col2.prop(
-                            obj.MustardUI_OutfitSettings,
-                            "enable_pi_collisions",
-                            text="",
-                            icon="MOD_PHYSICS",
-                        )
-                elif rig_settings.hair_physics_support:
-                    m = find_physics_modifier(obj)
-                    # Hair curves have the switch in the Hair Dynamics panel
-                    if m is not None and not (obj.type == "CURVES" and m.type == "NODES"):
-                        row.prop(
-                            obj.MustardUI_OutfitSettings,
-                            "physics",
-                            text="",
-                            icon="PHYSICS" if m.type != "COLLISION" else "MOD_PHYSICS",
-                        )
-
-                if hair_num > 0:
-                    if rig_settings.hair_custom_properties_name_order:
-                        custom_properties_obj = sorted(
-                            [x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj],
-                            key=lambda x: x.name,
-                        )
-                    else:
-                        custom_properties_obj = [
-                            x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj
-                        ]
-                    if len(custom_properties_obj) > 0:
-                        row.prop(
-                            obj.MustardUI_OutfitSettings,
-                            "additional_options_show",
-                            toggle=True,
-                            icon="PREFERENCES",
-                        )
-                        if obj.MustardUI_OutfitSettings.additional_options_show:
-                            mustardui_custom_properties_print(
-                                arm,
-                                settings,
-                                custom_properties_obj,
-                                layout,
-                                rig_settings.hair_custom_properties_icons,
+                        # Physics
+                        pi = None
+                        for pii in [x for x in physics_settings.items]:
+                            if pii.outfit_object == obj:
+                                pi = pii
+                                break
+                        if pi is not None:
+                            col2 = row.column(align=True)
+                            col2.enabled = physics_settings.enable_physics
+                            col2.prop(
+                                obj.MustardUI_OutfitSettings,
+                                "enable_pi_physics",
+                                text="",
+                                icon="PHYSICS" if pi.type != "COLLISION" else "MOD_PHYSICS",
                             )
-            except Exception:
-                box = layout.box()
-                box.label(text="An error occurred.", icon="ERROR")
-                box.label(text="The UI Hair data seems corrupted.", icon="BLANK1")
-                if addon_prefs.developer:
-                    box.label(text="Enter and exit Configuration mode to fix.", icon="BLANK1")
-                    box.operator(
-                        "mustardui.configuration",
-                        text="Enter Configuration Mode",
-                        icon="PREFERENCES",
-                    )
+                            if pi.type != "COLLISION":
+                                col2 = row.column(align=True)
+                                col2.enabled = physics_settings.enable_physics
+                                col2.prop(
+                                    obj.MustardUI_OutfitSettings,
+                                    "enable_pi_collisions",
+                                    text="",
+                                    icon="MOD_PHYSICS",
+                                )
+                        elif rig_settings.hair_physics_support:
+                            m = find_physics_modifier(obj)
+                            # Hair curves have the switch in the Hair Dynamics panel
+                            if m is not None and not (obj.type == "CURVES" and m.type == "NODES"):
+                                row.prop(
+                                    obj.MustardUI_OutfitSettings,
+                                    "physics",
+                                    text="",
+                                    icon="PHYSICS" if m.type != "COLLISION" else "MOD_PHYSICS",
+                                )
+
+                        if rig_settings.hair_custom_properties_name_order:
+                            custom_properties_obj = sorted(
+                                [x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj],
+                                key=lambda x: x.name,
+                            )
+                        else:
+                            custom_properties_obj = [
+                                x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj
+                            ]
+                        if len(custom_properties_obj) > 0:
+                            row.prop(
+                                obj.MustardUI_OutfitSettings,
+                                "additional_options_show",
+                                toggle=True,
+                                icon="PREFERENCES",
+                            )
+                            if obj.MustardUI_OutfitSettings.additional_options_show:
+                                mustardui_custom_properties_print(
+                                    arm,
+                                    settings,
+                                    custom_properties_obj,
+                                    layout,
+                                    rig_settings.hair_custom_properties_icons,
+                                )
+                    except Exception:
+                        box = layout.box()
+                        box.label(text="An error occurred.", icon="ERROR")
+                        box.label(text="The UI Hair data seems corrupted.", icon="BLANK1")
+                        if addon_prefs.developer:
+                            box.label(
+                                text="Enter and exit Configuration mode to fix.", icon="BLANK1"
+                            )
+                            box.operator(
+                                "mustardui.configuration",
+                                text="Enter Configuration Mode",
+                                icon="PREFERENCES",
+                            )
 
 
 def hair_dynamics_panel(layout, mod):
