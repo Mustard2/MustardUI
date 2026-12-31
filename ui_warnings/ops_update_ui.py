@@ -3,7 +3,7 @@ import bpy
 from .. import __package__ as base_package
 from .. import bl_info
 from ..custom_properties.misc import assign_pointers
-from ..hair.helper_functions import set_selected_hair, store_current_hair
+from ..hair.helper_functions import HAIR_NONE, set_selected_hair, store_current_hair
 from ..model_selection.active_object import (
     ModelMode,
     active_object_operator_poll,
@@ -200,7 +200,11 @@ class MustardUI_UpdateUI(bpy.types.Operator):
                 rename_model_ids(arm, names, addon_prefs)
 
                 # Fix the list index, restoring the previously active hair
-                object_active = store_current_hair(rig_settings)
+                object_active = (
+                    HAIR_NONE
+                    if rig_settings.hair_list_name == HAIR_NONE
+                    else store_current_hair(rig_settings)
+                )
                 set_selected_hair(context, rig_settings, object_active)
 
                 rig_settings.model_mustardui_version = bl_info["version"]

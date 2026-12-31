@@ -2,7 +2,7 @@ import bpy
 
 from .. import __package__ as base_package
 from ..configuration.naming_convention import strip_naming_convention
-from ..hair.helper_functions import hair_switcher_active
+from ..hair.helper_functions import HAIR_NONE, hair_switcher_active
 from ..misc.geometry_nodes import (
     draw_geometry_nodes_modifier_inputs,
     geometry_nodes_modifier_inputs,
@@ -193,26 +193,19 @@ class PANEL_PT_MustardUI_Hair(MainPanel, bpy.types.Panel):
             # showing a second Hair on top of it
             switcher_active = hair_switcher_active(rig_settings)
 
-            if hair_num > 1:
-                row = layout.row(align=True)
-                sub = row.row(align=True)
-                sub.enabled = not switcher_active
-                sub.prop(rig_settings, "hair_list", text="")
+            if hair_num == 0:
+                return
 
-                if switcher_active:
-                    layout.label(text="Hair disabled by an Outfit piece.", icon="INFO")
+            row = layout.row(align=True)
+            sub = row.row(align=True)
+            sub.enabled = not switcher_active
+            sub.prop(rig_settings, "hair_list", text="")
 
-            elif hair_num > 0:
-                obj = hairs[0]
-                row = layout.row(align=True)
-                row.label(
-                    text=strip_naming_convention(
-                        obj.name,
-                        rig_settings.hair_collection.name,
-                        rig_settings.model_MustardUI_naming_convention,
-                    ),
-                    icon="OUTLINER_OB_" + obj.type,
-                )
+            if switcher_active:
+                layout.label(text="Hair disabled by an Outfit piece.", icon="INFO")
+
+            if rig_settings.hair_list == HAIR_NONE:
+                return
 
             try:
                 obj = context.scene.objects[rig_settings.hair_list]
@@ -252,31 +245,30 @@ class PANEL_PT_MustardUI_Hair(MainPanel, bpy.types.Panel):
                             icon="PHYSICS" if m.type != "COLLISION" else "MOD_PHYSICS",
                         )
 
-                if hair_num > 0:
-                    if rig_settings.hair_custom_properties_name_order:
-                        custom_properties_obj = sorted(
-                            [x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj],
-                            key=lambda x: x.name,
+                if rig_settings.hair_custom_properties_name_order:
+                    custom_properties_obj = sorted(
+                        [x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj],
+                        key=lambda x: x.name,
+                    )
+                else:
+                    custom_properties_obj = [
+                        x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj
+                    ]
+                if len(custom_properties_obj) > 0:
+                    row.prop(
+                        obj.MustardUI_OutfitSettings,
+                        "additional_options_show",
+                        toggle=True,
+                        icon="PREFERENCES",
+                    )
+                    if obj.MustardUI_OutfitSettings.additional_options_show:
+                        mustardui_custom_properties_print(
+                            arm,
+                            settings,
+                            custom_properties_obj,
+                            layout,
+                            rig_settings.hair_custom_properties_icons,
                         )
-                    else:
-                        custom_properties_obj = [
-                            x for x in arm.MustardUI_CustomPropertiesHair if x.hair == obj
-                        ]
-                    if len(custom_properties_obj) > 0:
-                        row.prop(
-                            obj.MustardUI_OutfitSettings,
-                            "additional_options_show",
-                            toggle=True,
-                            icon="PREFERENCES",
-                        )
-                        if obj.MustardUI_OutfitSettings.additional_options_show:
-                            mustardui_custom_properties_print(
-                                arm,
-                                settings,
-                                custom_properties_obj,
-                                layout,
-                                rig_settings.hair_custom_properties_icons,
-                            )
             except Exception:
                 box = layout.box()
                 box.label(text="An error occurred.", icon="ERROR")

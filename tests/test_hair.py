@@ -18,6 +18,7 @@ from mathutils import Vector
 definitions_nodes = importlib.import_module(ADDON + ".physics.definitions_nodes")
 HAIR_DYNAMICS_SOCKETS = definitions_nodes.HAIR_DYNAMICS_SOCKETS
 hair_dynamics_input = definitions_nodes.hair_dynamics_input
+HAIR_NONE = importlib.import_module(ADDON + ".hair.helper_functions").HAIR_NONE
 
 
 def set_modifier_input(modifier, name, value, panel=""):
@@ -54,6 +55,101 @@ class TestHair(BlenderTestCase):
         self.rig_settings.hair_list = "Hair Short"
         self.assertTrue(self.visible("Hair Short"))
         self.assertFalse(self.visible("Hair Long"))
+
+    # Selecting None hides all main hair while keeping hair extras and the UI working
+    def test_switch_hair_none(self):
+        extras = bpy.data.collections.new("Hair Extras")
+        bpy.context.scene.collection.children.link(extras)
+        body_hair = new_mesh_object("Body Hair", extras)
+        self.rig_settings.hair_extras_collection = extras
+
+        hair_rig = new_object("Hair Rig", bpy.data.armatures.new("Hair Rig"), self.model["hair"])
+        bpy.data.objects["Hair Long"].modifiers.new("Hair Rig", "ARMATURE").object = hair_rig
+        self.rig_settings.hair_list = "Hair Long"
+        self.assertFalse(hair_rig.hide_viewport)
+
+        self.rig_settings.hair_list = HAIR_NONE
+        self.assertEqual(self.rig_settings.hair_list, HAIR_NONE)
+        self.assertFalse(self.visible("Hair Long"))
+        self.assertFalse(self.visible("Hair Short"))
+        self.assertTrue(hair_rig.hide_viewport)
+        self.assertTrue(hair_rig.hide_render)
+        self.assertTrue(self.rig_settings.hair_show)
+        self.assertTrue(self.visible(body_hair.name))
+
+        drawer = draw_all(bpy.context)
+        self.assertIn("PANEL_PT_MustardUI_Hair", drawer.drawn)
+        self.assertIn("PANEL_PT_MustardUI_Hair_Extras", drawer.drawn)
+        self.assertEqual(drawer.errors, [], "\n" + "\n".join(drawer.errors))
+
+        self.rig_settings.hair_list = "Hair Long"
+        self.assertTrue(self.visible("Hair Long"))
+        self.assertFalse(hair_rig.hide_viewport)
+
+    # A single hair still offers None in the dropdown and draws cleanly
+    def test_single_hair_with_none(self):
+        bpy.data.objects.remove(bpy.data.objects["Hair Short"])
+        items = self.rig_settings.hair_list_make(bpy.context)
+        self.assertEqual([item[0] for item in items], ["Hair Long", HAIR_NONE])
+        self.assertEqual(items[-1][1], "None")
+
+        self.rig_settings.hair_list = HAIR_NONE
+        self.assertFalse(self.visible("Hair Long"))
+        drawer = draw_all(bpy.context)
+        self.assertIn("PANEL_PT_MustardUI_Hair", drawer.drawn)
+        self.assertEqual(drawer.errors, [], "\n" + "\n".join(drawer.errors))
+
+        self.rig_settings.hair_list = "Hair Long"
+        self.assertTrue(self.visible("Hair Long"))
+
+    # A hair mesh literally named "None" does not collide with the None sentinel
+    def test_hair_named_none_no_collision(self):
+        none_mesh = new_mesh_object("None", self.model["hair"])
+        self.rig_settings.hair_list = none_mesh.name
+        self.assertEqual(self.rig_settings.hair_list, "None")
+        self.assertTrue(self.visible("None"))
+
+        self.rig_settings.hair_list = HAIR_NONE
+        self.assertFalse(self.visible("None"))
+
+    # Clean Model keeps None selected when other hair objects still remain
+    def test_clean_model_keeps_none(self):
+        self.rig_settings.hair_list = HAIR_NONE
+        bpy.ops.mustardui.cleanmodel(remove_hair=True, hair_to_remove=checked_items("Hair Short"))
+        self.assertEqual(self.rig_settings.hair_list, HAIR_NONE)
+        self.assertFalse(self.visible("Hair Long"))
+
+    # Toggling an outfit hair-switcher piece keeps None selected on restore
+    def test_hair_none_with_hair_switcher(self):
+        switcher_coll = bpy.data.collections.new("Hair Switcher")
+        bpy.context.scene.collection.children.link(switcher_coll)
+        outfit_coll = self.rig_settings.outfits_collections[0].collection
+        helmet = new_mesh_object("Helmet", outfit_coll)
+        switcher_coll.objects.link(helmet)
+        self.rig_settings.hair_switch_collection = switcher_coll
+
+        self.rig_settings.hair_list = HAIR_NONE
+        self.rig_settings.outfits_list = outfit_coll.name
+        self.assertFalse(self.visible("Hair Long"))
+        self.assertFalse(self.visible("Hair Short"))
+
+        # Disable the outfit / hair switcher piece: None remains selected
+        self.rig_settings.outfits_list = "Nude"
+        self.assertEqual(self.rig_settings.hair_list, HAIR_NONE)
+        self.assertFalse(self.visible("Hair Long"))
+        self.assertFalse(self.visible("Hair Short"))
+
+    # Running Update UI preserves None instead of resetting to the first hair
+    def test_update_ui_preserves_hair_none(self):
+        self.rig_settings.model_MustardUI_naming_convention = True
+        self.rig_settings.model_mustardui_version = (2025, 1, 0)
+        self.rig_settings.hair_list = HAIR_NONE
+
+        self.assertEqual(bpy.ops.mustardui.update_ui(), {"FINISHED"})
+        self.assertEqual(self.rig_settings.hair_list, HAIR_NONE)
+        for obj in self.model["hair"].objects:
+            if obj.type in {"MESH", "CURVES"}:
+                self.assertFalse(self.visible(obj.name))
 
     # Animation would call the hair setter while drawing, where it can not write
     def test_hair_not_animatable(self):
